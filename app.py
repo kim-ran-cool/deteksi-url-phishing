@@ -10,7 +10,7 @@ import streamlit as st
 from feature_extractor import extract_features_from_url, normalize_url
 
 st.set_page_config(
-    page_title="PhishGuard — Deteksi URL Phishing",
+    page_title="PhishGuard AI — Deteksi URL Phishing",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -483,10 +483,10 @@ def stat_card_html(label: str, value: str, sub: str) -> str:
 
 
 # ==============================================================================
-# LOADER MODEL XGBOOST LINTAS PLATFORM (LINUX COLAB -> WINDOWS & CLOUD)
+# LOADER MODEL LINTAS VERSI (COLAB -> WINDOWS & STREAMLIT CLOUD PYTHON 3.14)
 # ==============================================================================
 class XGBFromColabPickle:
-    """Membaca langsung 200 pohon & bobot asli dari xgboost_tuned.pkl tanpa C++ runtime Windows."""
+    """Membaca langsung 200 pohon & bobot asli dari xgboost_tuned.pkl tanpa C++ runtime."""
 
     def __init__(self, pkl_path: str):
         xgb_mod = types.ModuleType("xgboost")
@@ -615,6 +615,71 @@ class XGBFromColabPickle:
         return np.column_stack([1.0 - p1, p1])
 
 
+class _NumpySklearnTree:
+    """Membaca struktur array nodes & values dari pickle scikit-learn lintas versi."""
+
+    def __init__(self, *args):
+        self.args = args
+
+    def __setstate__(self, state):
+        nodes = state["nodes"]
+        self.left = nodes["left_child"]
+        self.right = nodes["right_child"]
+        self.feature = nodes["feature"]
+        self.threshold = nodes["threshold"]
+        self.missing_go_to_left = (
+            nodes["missing_go_to_left"]
+            if "missing_go_to_left" in nodes.dtype.names
+            else np.ones(len(nodes), dtype=np.uint8)
+        )
+        vals = state["values"][:, 0, :]
+        row_sums = vals.sum(axis=1, keepdims=True)
+        row_sums = np.where(row_sums == 0, 1.0, row_sums)
+        self.proba = vals / row_sums
+
+    def predict(self, X):
+        X_arr = np.asarray(X, dtype=np.float64)
+        node = np.zeros(X_arr.shape[0], dtype=np.int64)
+        active = self.left[node] != -1
+        while np.any(active):
+            idx = np.where(active)[0]
+            n = node[idx]
+            vals = X_arr[idx, self.feature[n]]
+            go_left = np.where(
+                np.isnan(vals),
+                self.missing_go_to_left[n] == 1,
+                vals <= self.threshold[n],
+            )
+            node[idx] = np.where(go_left, self.left[n], self.right[n])
+            active = self.left[node] != -1
+        return self.proba[node]
+
+
+class SklearnTreeCompatModel:
+    """Memuat DecisionTreeClassifier & RandomForestClassifier meski versi scikit-learn berbeda."""
+
+    def __init__(self, pkl_path: str):
+        orig_cls = joblib.numpy_pickle.NumpyUnpickler
+
+        class _CompatUnpickler(orig_cls):
+            def find_class(self, module, name):
+                if module == "sklearn.tree._tree" and name == "Tree":
+                    return _NumpySklearnTree
+                return super().find_class(module, name)
+
+        joblib.numpy_pickle.NumpyUnpickler = _CompatUnpickler
+        try:
+            self.est = joblib.load(pkl_path)
+        finally:
+            joblib.numpy_pickle.NumpyUnpickler = orig_cls
+
+    def predict_proba(self, X):
+        if hasattr(self.est, "estimators_"):
+            probs = [e.tree_.predict(X) for e in self.est.estimators_]
+            return np.mean(probs, axis=0)
+        return self.est.tree_.predict(X)
+
+
 @st.cache_resource
 def load_artifacts():
     prep = joblib.load("preprocessing.pkl")
@@ -630,13 +695,13 @@ def load_artifacts():
         try:
             models["Random Forest Tuned"] = joblib.load("random_forest_tuned.pkl")
         except Exception:
-            pass
+            models["Random Forest Tuned"] = SklearnTreeCompatModel("random_forest_tuned.pkl")
 
     if os.path.exists("decision_tree_tuned.pkl"):
         try:
             models["Decision Tree Tuned"] = joblib.load("decision_tree_tuned.pkl")
         except Exception:
-            pass
+            models["Decision Tree Tuned"] = SklearnTreeCompatModel("decision_tree_tuned.pkl")
 
     return prep, models
 
@@ -688,8 +753,8 @@ st.markdown(
     _html(
         """
         <div class="hero">
-            <div class="hero-pill"><span class="dot"></span>Cybersecurity &amp; Machine Learning</div>
-            <p class="hero-brand">PhishGuard</p>
+            <div class="hero-pill"><span class="dot"></span>AI Cybersecurity &amp; Machine Learning</div>
+            <p class="hero-brand">PhishGuard AI</p>
             <h1 class="hero-title">Deteksi URL Phishing</h1>
             <p class="hero-subtitle">
                 Analisis keamanan tautan secara real-time menggunakan inspeksi struktur URL dan elemen halaman web berbasis model XGBoost teroptimasi.
@@ -739,8 +804,7 @@ with tab_scan:
                     "is_phish": p_phish >= DEFAULT_THRESHOLD,
                 }
 
-            active_model = PRIMARY_MODEL_NAME if PRIMARY_MODEL_NAME in all_preds else next(iter(all_preds))
-            primary = all_preds[active_model]
+            primary = all_preds[PRIMARY_MODEL_NAME]
             p_phish_main = primary["p_phish"]
 
             risk_width = max(0.0, min(100.0, p_phish_main * 100))
@@ -781,7 +845,7 @@ with tab_scan:
                                 <div class="verdict-score">
                                     <div class="verdict-score-num">{p_phish_main:.1%}</div>
                                     <div class="verdict-score-cap">skor risiko phishing</div>
-                                    <span class="verdict-chip">{html.escape(active_model)}</span>
+                                    <span class="verdict-chip">{html.escape(PRIMARY_MODEL_NAME)}</span>
                                 </div>
                             </div>
                             {meter_html}
@@ -810,7 +874,7 @@ with tab_scan:
                                 <div class="verdict-score">
                                     <div class="verdict-score-num">{p_phish_main:.1%}</div>
                                     <div class="verdict-score-cap">skor risiko phishing</div>
-                                    <span class="verdict-chip">{html.escape(active_model)}</span>
+                                    <span class="verdict-chip">{html.escape(PRIMARY_MODEL_NAME)}</span>
                                 </div>
                             </div>
                             {meter_html}
@@ -870,32 +934,31 @@ with tab_scan:
             # 3. Perbandingan 3 Model
             with st.expander("Lihat Perbandingan Prediksi 3 Model (XGBoost, Random Forest, Decision Tree)", expanded=False):
                 st.caption("Perbandingan skor seluruh model terlatih pada URL yang sama untuk keperluan evaluasi teknis:")
-                if all_preds:
-                    m_cols = st.columns(len(all_preds))
-                    for idx, (m_name, res) in enumerate(all_preds.items()):
-                        with m_cols[idx]:
-                            active_cls = "model-card model-card-active" if m_name == active_model else "model-card"
-                            badge_txt = "Model utama" if m_name == active_model else "Model pembanding"
-                            status_html = (
-                                f"<span style='color:var(--danger);'>Phishing ({res['p_phish']:.1%})</span>"
-                                if res["is_phish"]
-                                else f"<span style='color:var(--safe);'>Sah ({res['p_phish']:.1%} risiko)</span>"
-                            )
-                            bar_color = "var(--danger)" if res["is_phish"] else "var(--safe)"
-                            bar_w = max(0.0, min(100.0, res["p_phish"] * 100))
-                            st.markdown(
-                                _html(
-                                    f"""
-                                    <div class="{active_cls}">
-                                        <div class="model-role">{badge_txt}</div>
-                                        <div class="model-name">{html.escape(m_name)}</div>
-                                        <div class="model-status">{status_html}</div>
-                                        <div class="mini-meter"><div style="width:{bar_w:.2f}%; background:{bar_color};"></div></div>
-                                    </div>
-                                    """
-                                ),
-                                unsafe_allow_html=True,
-                            )
+                m_cols = st.columns(len(all_preds))
+                for idx, (m_name, res) in enumerate(all_preds.items()):
+                    with m_cols[idx]:
+                        active_cls = "model-card model-card-active" if m_name == PRIMARY_MODEL_NAME else "model-card"
+                        badge_txt = "Model utama" if m_name == PRIMARY_MODEL_NAME else "Model pembanding"
+                        status_html = (
+                            f"<span style='color:var(--danger);'>Phishing ({res['p_phish']:.1%})</span>"
+                            if res["is_phish"]
+                            else f"<span style='color:var(--safe);'>Sah ({res['p_phish']:.1%} risiko)</span>"
+                        )
+                        bar_color = "var(--danger)" if res["is_phish"] else "var(--safe)"
+                        bar_w = max(0.0, min(100.0, res["p_phish"] * 100))
+                        st.markdown(
+                            _html(
+                                f"""
+                                <div class="{active_cls}">
+                                    <div class="model-role">{badge_txt}</div>
+                                    <div class="model-name">{html.escape(m_name)}</div>
+                                    <div class="model-status">{status_html}</div>
+                                    <div class="mini-meter"><div style="width:{bar_w:.2f}%; background:{bar_color};"></div></div>
+                                </div>
+                                """
+                            ),
+                            unsafe_allow_html=True,
+                        )
 
             # 4. Detail Diagnostik & Seluruh Fitur Mentah
             with st.expander("Lihat Detail Ekstraksi Fitur Lengkap & Status Koneksi", expanded=False):
