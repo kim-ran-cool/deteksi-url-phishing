@@ -689,7 +689,7 @@ st.markdown(
         """
         <div class="hero">
             <div class="hero-pill"><span class="dot"></span>Cybersecurity &amp; Machine Learning</div>
-            <p class="hero-brand">PhishGuard AI</p>
+            <p class="hero-brand">PhishGuard</p>
             <h1 class="hero-title">Deteksi URL Phishing</h1>
             <p class="hero-subtitle">
                 Analisis keamanan tautan secara real-time menggunakan inspeksi struktur URL dan elemen halaman web berbasis model XGBoost teroptimasi.
