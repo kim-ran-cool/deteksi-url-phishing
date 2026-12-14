@@ -483,7 +483,7 @@ def stat_card_html(label: str, value: str, sub: str) -> str:
 
 
 # ==============================================================================
-# LOADER MODEL XGBOOST LINTAS PLATFORM (LINUX COLAB -> WINDOWS)
+# LOADER MODEL XGBOOST LINTAS PLATFORM (LINUX COLAB -> WINDOWS & CLOUD)
 # ==============================================================================
 class XGBFromColabPickle:
     """Membaca langsung 200 pohon & bobot asli dari xgboost_tuned.pkl tanpa C++ runtime Windows."""
@@ -627,10 +627,16 @@ def load_artifacts():
             models["XGBoost Tuned"] = XGBFromColabPickle("xgboost_tuned.pkl")
 
     if os.path.exists("random_forest_tuned.pkl"):
-        models["Random Forest Tuned"] = joblib.load("random_forest_tuned.pkl")
+        try:
+            models["Random Forest Tuned"] = joblib.load("random_forest_tuned.pkl")
+        except Exception:
+            pass
 
     if os.path.exists("decision_tree_tuned.pkl"):
-        models["Decision Tree Tuned"] = joblib.load("decision_tree_tuned.pkl")
+        try:
+            models["Decision Tree Tuned"] = joblib.load("decision_tree_tuned.pkl")
+        except Exception:
+            pass
 
     return prep, models
 
@@ -733,7 +739,8 @@ with tab_scan:
                     "is_phish": p_phish >= DEFAULT_THRESHOLD,
                 }
 
-            primary = all_preds[PRIMARY_MODEL_NAME]
+            active_model = PRIMARY_MODEL_NAME if PRIMARY_MODEL_NAME in all_preds else next(iter(all_preds))
+            primary = all_preds[active_model]
             p_phish_main = primary["p_phish"]
 
             risk_width = max(0.0, min(100.0, p_phish_main * 100))
@@ -774,7 +781,7 @@ with tab_scan:
                                 <div class="verdict-score">
                                     <div class="verdict-score-num">{p_phish_main:.1%}</div>
                                     <div class="verdict-score-cap">skor risiko phishing</div>
-                                    <span class="verdict-chip">{html.escape(PRIMARY_MODEL_NAME)}</span>
+                                    <span class="verdict-chip">{html.escape(active_model)}</span>
                                 </div>
                             </div>
                             {meter_html}
@@ -803,7 +810,7 @@ with tab_scan:
                                 <div class="verdict-score">
                                     <div class="verdict-score-num">{p_phish_main:.1%}</div>
                                     <div class="verdict-score-cap">skor risiko phishing</div>
-                                    <span class="verdict-chip">{html.escape(PRIMARY_MODEL_NAME)}</span>
+                                    <span class="verdict-chip">{html.escape(active_model)}</span>
                                 </div>
                             </div>
                             {meter_html}
@@ -863,31 +870,32 @@ with tab_scan:
             # 3. Perbandingan 3 Model
             with st.expander("Lihat Perbandingan Prediksi 3 Model (XGBoost, Random Forest, Decision Tree)", expanded=False):
                 st.caption("Perbandingan skor seluruh model terlatih pada URL yang sama untuk keperluan evaluasi teknis:")
-                m_cols = st.columns(len(all_preds))
-                for idx, (m_name, res) in enumerate(all_preds.items()):
-                    with m_cols[idx]:
-                        active_cls = "model-card model-card-active" if m_name == PRIMARY_MODEL_NAME else "model-card"
-                        badge_txt = "Model utama" if m_name == PRIMARY_MODEL_NAME else "Model pembanding"
-                        status_html = (
-                            f"<span style='color:var(--danger);'>Phishing ({res['p_phish']:.1%})</span>"
-                            if res["is_phish"]
-                            else f"<span style='color:var(--safe);'>Sah ({res['p_phish']:.1%} risiko)</span>"
-                        )
-                        bar_color = "var(--danger)" if res["is_phish"] else "var(--safe)"
-                        bar_w = max(0.0, min(100.0, res["p_phish"] * 100))
-                        st.markdown(
-                            _html(
-                                f"""
-                                <div class="{active_cls}">
-                                    <div class="model-role">{badge_txt}</div>
-                                    <div class="model-name">{html.escape(m_name)}</div>
-                                    <div class="model-status">{status_html}</div>
-                                    <div class="mini-meter"><div style="width:{bar_w:.2f}%; background:{bar_color};"></div></div>
-                                </div>
-                                """
-                            ),
-                            unsafe_allow_html=True,
-                        )
+                if all_preds:
+                    m_cols = st.columns(len(all_preds))
+                    for idx, (m_name, res) in enumerate(all_preds.items()):
+                        with m_cols[idx]:
+                            active_cls = "model-card model-card-active" if m_name == active_model else "model-card"
+                            badge_txt = "Model utama" if m_name == active_model else "Model pembanding"
+                            status_html = (
+                                f"<span style='color:var(--danger);'>Phishing ({res['p_phish']:.1%})</span>"
+                                if res["is_phish"]
+                                else f"<span style='color:var(--safe);'>Sah ({res['p_phish']:.1%} risiko)</span>"
+                            )
+                            bar_color = "var(--danger)" if res["is_phish"] else "var(--safe)"
+                            bar_w = max(0.0, min(100.0, res["p_phish"] * 100))
+                            st.markdown(
+                                _html(
+                                    f"""
+                                    <div class="{active_cls}">
+                                        <div class="model-role">{badge_txt}</div>
+                                        <div class="model-name">{html.escape(m_name)}</div>
+                                        <div class="model-status">{status_html}</div>
+                                        <div class="mini-meter"><div style="width:{bar_w:.2f}%; background:{bar_color};"></div></div>
+                                    </div>
+                                    """
+                                ),
+                                unsafe_allow_html=True,
+                            )
 
             # 4. Detail Diagnostik & Seluruh Fitur Mentah
             with st.expander("Lihat Detail Ekstraksi Fitur Lengkap & Status Koneksi", expanded=False):
