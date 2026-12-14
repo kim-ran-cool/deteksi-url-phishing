@@ -10,7 +10,7 @@ import streamlit as st
 from feature_extractor import extract_features_from_url, normalize_url
 
 st.set_page_config(
-    page_title="PhishGuard AI — Deteksi URL Phishing",
+    page_title="PhishGuard — Deteksi URL Phishing",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -688,7 +688,7 @@ st.markdown(
     _html(
         """
         <div class="hero">
-            <div class="hero-pill"><span class="dot"></span>AI Cybersecurity &amp; Machine Learning</div>
+            <div class="hero-pill"><span class="dot"></span>Cybersecurity &amp; Machine Learning</div>
             <p class="hero-brand">PhishGuard AI</p>
             <h1 class="hero-title">Deteksi URL Phishing</h1>
             <p class="hero-subtitle">
